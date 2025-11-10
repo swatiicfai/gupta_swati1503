@@ -32,3 +32,8 @@ gcloud run deploy legal-analyzer \
     --allow-unauthenticated \
     --timeout 300
 Note: The --allow-unauthenticated flag is necessary for the static index.html to access the API without client authentication.🐛 Troubleshooting (Lessons Learned)IssueCauseSolutionAnalysis Failed: Failed to FetchCORS Policy on the browser blocked cross-origin requests.Added FastAPI's CORSMiddleware to main.py allowing requests from all origins (allow_origins=["*"]).Authentication/Permission ErrorsCloud Run service account lacked permission to call Vertex AI.Granted the Vertex AI User IAM role to the service account.Structured Output FailureIncorrect API usage for the system instruction.Moved the system prompt from the contents array to the dedicated config object using the system_instruction parameter.⏭️ What's NextStatic Hosting: Move the index.html frontend to a dedicated static hosting service like Cloud Storage or GitHub Pages for a fully public, professional demo link.File Upload: Implement support for analyzing documents directly from file uploads (PDF/DOCX) instead of just copy-pasted text, using a combination of Cloud Storage and file parsing libraries.Advanced Analysis: Extend the Pydantic schema to include clauses specific to data privacy (GDPR/CCPA) and intellectual property rights.
+<img width="1048" height="918" alt="Screenshot 2025-11-10 225907" src="https://github.com/user-attachments/assets/8c1bc20e-5c8a-4e39-a060-73ae73673efa" />
+![Screenshot_10-11-2025_231523_](https://github.com/user-attachments/assets/a57f1437-1e9d-4a2b-9f01-2dfac81e3331)
+
+
+
