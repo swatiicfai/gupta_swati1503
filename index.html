@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Legal-AI-st: Developer Risk Summarizer</title>
+    <style>
+        /* Base Styling & Layout */
+        body {
+            font-family: 'Inter', Arial, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f4f7f9;
+            color: #333;
+        }
+        h1 {
+            color: #007bff;
+            text-align: center;
+            margin-bottom: 25px;
+        }
+        h2 {
+            margin-top: 20px;
+            padding-bottom: 5px;
+            border-bottom: 1px solid #ddd;
+        }
+        .container {
+            background: white;
+            padding: 25px;
+            border-radius: 8px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.1);
+        }
+
+        /* Input & Button */
+        input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            margin-bottom: 15px;
+            box-sizing: border-box;
+            font-family: monospace;
+            font-size: 14px;
+        }
+        textarea {
+            width: 100%;
+            height: 300px;
+            padding: 15px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            resize: vertical;
+            margin-bottom: 15px;
+            box-sizing: border-box;
+            font-size: 14px;
+        }
+        button {
+            background-color: #28a745;
+            color: white;
+            padding: 12px 25px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            transition: background-color 0.3s, transform 0.1s;
+        }
+        button:hover {
+            background-color: #218838;
+            transform: translateY(-1px);
+        }
+
+        /* Output */
+        #summary-output {
+            margin-top: 20px;
+            padding: 20px;
+            border: 1px solid #dee2e6;
+            border-radius: 6px;
+            background-color: #e9ecef;
+            white-space: pre-wrap;
+            min-height: 100px;
+        }
+
+        /* Risk Badges */
+        .risk-badge {
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-weight: bold;
+            font-size: 0.9em;
+            display: inline-block;
+            margin-left: 10px;
+        }
+        .risk-high { color: white; background-color: #dc3545; }
+        .risk-medium { color: #333; background-color: #ffc107; }
+        .risk-low { color: white; background-color: #28a745; }
+
+        /* Clause List */
+        #summary-output ul {
+            list-style-type: none;
+            padding-left: 0;
+        }
+        #summary-output li {
+            background-color: #f8f9fa;
+            border-left: 4px solid #007bff;
+            padding: 10px;
+            margin-bottom: 8px;
+            border-radius: 4px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+        .flagged-clause {
+            border-left: 4px solid #dc3545 !important;
+            font-weight: bold;
+            color: #dc3545;
+        }
+
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>⚖️ Legal-AI-st: Developer Risk Summarizer</h1>
+        <p>Paste the full text of a legal document (T&Cs, EULA, etc.) below for an AI-powered developer risk summary using Gemini.</p>
+
+        <label for="api-url" style="display: block; font-weight: bold; margin-bottom: 5px;">1. Cloud Run API Endpoint (Should be your deployed service URL):</label>
+        <!-- The API endpoint is updated here with the user's provided URL -->
+        <input type="text" id="api-url" value="https://legal-analyzer-831651891337.us-central1.run.app">
+
+        <label for="document-input" style="display: block; font-weight: bold; margin-bottom: 5px;">2. Paste Document Text:</label>
+        <textarea id="document-input" placeholder="Paste your legal document text here..."></textarea>
+        
+        <button onclick="summarizeDocument()">Analyze Document</button>
+
+        <div id="loading-spinner" style="display: none; margin-top: 15px; text-align: center;">
+            <p style="font-style: italic; color: #007bff;">Analyzing document with Gemini... please wait.</p>
+        </div>
+
+        <h2>Summary Output</h2>
+        <div id="summary-output">
+            <p>The structured, developer-focused risk summary will appear here after analysis. **The API Endpoint is now set to your provided URL.**</p>
+        </div>
+    </div>
+
+  <script>
+    // Utility to show messages clearly
+    function showMessage(type, message) {
+        const outputDiv = document.getElementById('summary-output');
+        const color = type === 'error' ? 'red' : '#007bff';
+        outputDiv.innerHTML = `<h3 style="color: ${color};">${type === 'error' ? 'Analysis Failed' : 'Ready'}</h3><p>${message}</p>`;
+    }
+    
+    // Exponential backoff parameters for retries
+    const MAX_RETRIES = 3;
+    const INITIAL_DELAY_MS = 1000;
+
+    async function fetchWithRetry(url, options, retries = 0) {
+        try {
+            const response = await fetch(url, options);
+            if (!response.ok) {
+                // If it's a 5xx error or a specific problem, retry
+                if (response.status >= 500 && retries < MAX_RETRIES) {
+                    const delay = INITIAL_DELAY_MS * (2 ** retries);
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    return fetchWithRetry(url, options, retries + 1);
+                }
+            }
+            return response;
+        } catch (error) {
+            // Network error (Failed to fetch)
+            if (retries < MAX_RETRIES) {
+                const delay = INITIAL_DELAY_MS * (2 ** retries);
+                await new Promise(resolve => setTimeout(resolve, delay));
+                return fetchWithRetry(url, options, retries + 1);
+            }
+            throw error; // Throw after max retries
+        }
+    }
+
+
+    async function summarizeDocument() {
+      // 1. Read API URL dynamically
+      const API_BASE_URL = document.getElementById('api-url').value.trim();
+      const documentText = document.getElementById('document-input').value;
+      const loadingDiv = document.getElementById('loading-spinner');
+
+      if (!API_BASE_URL || !API_BASE_URL.startsWith('http')) {
+        showMessage('error', 'Invalid API Endpoint. Please enter a full URL starting with http/https.');
+        return;
+      }
+
+      // Use a message box instead of alert()
+      if (!documentText.trim()) {
+        showMessage('error', 'Please paste a document into the text area.');
+        return;
+      }
+
+      // 1. Show loading indicator
+      showMessage('info', `Attempting analysis via: ${API_BASE_URL}/summarize`);
+      loadingDiv.style.display = 'block';
+
+      try {
+        // 2. Make the POST request to the Cloud Run API with retry logic
+        const response = await fetchWithRetry(`${API_BASE_URL}/summarize`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ document_text: documentText })
+        });
+
+        // 3. Handle errors (e.g., 400 or 500 status codes)
+        if (!response.ok) {
+          let errorDetail = 'Failed to process document.';
+          try {
+              const errorData = await response.json();
+              errorDetail = errorData.detail || errorDetail;
+          } catch {
+              errorDetail = response.statusText || 'Unknown error. Check Cloud Run logs.';
+          }
+          throw new Error(`API Error ${response.status}: ${errorDetail}`);
+        }
+
+        // 4. Parse the structured JSON response
+        const summary = await response.json();
+
+        // 5. Render the structured output to the HTML
+        renderSummary(summary);
+
+      } catch (error) {
+        console.error('Fetch Error:', error);
+        // Display a more specific error message for "Failed to fetch"
+        const errorMessage = error.message.includes('Failed to fetch') 
+            ? `**Failed to Fetch**: The browser could not connect to the API. 
+               Please double-check the URL, ensure your Cloud Run service is running, and that it allows unauthenticated invocations.`
+            : error.message;
+
+        showMessage('error', `Error Details: ${errorMessage}`);
+      } finally {
+        // 6. Hide loading indicator
+        loadingDiv.style.display = 'none';
+      }
+    }
+
+    function renderSummary(summary) {
+      const outputDiv = document.getElementById('summary-output');
+      let html = '';
+
+      // Overall Risk Level
+      const riskClass = `risk-${summary.risk_level.toLowerCase()}`;
+      html += `<h3>Overall Developer Risk: <span class="risk-badge ${riskClass}">${summary.risk_level}</span></h3>`;
+      html += `<p><strong>Document Type:</strong> ${summary.document_type || 'N/A'}</p>`;
+
+      // Developer Abstract (Short Summary)
+      html += `<h4>Developer's Abstract</h4><p>${summary.developer_abstract}</p>`;
+
+      // High Risk Flags
+      if (summary.high_risk_flags && summary.high_risk_flags.length > 0) {
+        html += `<h4 style="color: #dc3545;">⚠️ High Risk Warnings (${summary.high_risk_flags.length})</h4>`;
+        html += '<ul>';
+        for (const flag of summary.high_risk_flags) {
+          html += `<li>${flag}</li>`;
+        }
+        html += '</ul>';
+      }
+
+      // Key Clauses Detailed Breakdown
+      const clauses = summary.key_clauses || summary.clauses;
+      if (clauses && Array.isArray(clauses)) {
+        html += `<h4>Key Developer Clauses</h4>`;
+        html += '<ul>';
+        for (const clause of clauses) {
+          const clauseClass = clause.flag ? 'flagged-clause' : '';
+          html += `<li class="${clauseClass}">
+                      <strong>${clause.category}:</strong> ${clause.summary}
+                  </li>`;
+        }
+        html += '</ul>';
+      }
+
+      outputDiv.innerHTML = html;
+    }
+  </script>
+</body>
+</html>
